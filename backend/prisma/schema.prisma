@@ -1,0 +1,174 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+//////////////////////////////////////////////////////
+// ENUMS
+//////////////////////////////////////////////////////
+
+enum RoleType {
+  student
+  librarian
+  admin
+}
+
+enum CopyStatus {
+  available
+  issued
+  reserved
+  lost
+}
+
+enum TransactionStatus {
+  active
+  returned
+  overdue
+}
+
+enum ReservationStatus {
+  active
+  completed
+  cancelled
+}
+
+enum FineStatus {
+  unpaid
+  paid
+}
+
+//////////////////////////////////////////////////////
+// MODELS
+//////////////////////////////////////////////////////
+
+model Role {
+  id        Int      @id @default(autoincrement())
+  name      RoleType @unique
+  users     User[]
+}
+
+model Branch {
+  id        Int         @id @default(autoincrement())
+  name      String
+  location  String?
+
+  users     User[]
+  copies    BookCopy[]
+  transactions IssueTransaction[]
+}
+
+model User {
+  id            Int      @id @default(autoincrement())
+  full_name     String
+  email         String   @unique
+  password_hash String
+  role_id       Int
+  branch_id     Int?
+
+  role      Role     @relation(fields: [role_id], references: [id])
+  branch    Branch?  @relation(fields: [branch_id], references: [id])
+
+  transactions IssueTransaction[]
+  reservations Reservation[]
+  fines        Fine[]
+  logs         AuditLog[]
+  notifications Notification[]
+}
+
+model Book {
+  id          Int         @id @default(autoincrement())
+  title       String
+  author      String
+  isbn        String      @unique
+  category    String?
+  description String?
+
+  copies      BookCopy[]
+  reservations Reservation[]
+}
+
+model BookCopy {
+  id        Int         @id @default(autoincrement())
+  book_id   Int
+  branch_id Int
+  status    CopyStatus  @default(available)
+  version   Int         @default(1)
+  
+  // 🔒 Reservation Locking
+  reserved_until   DateTime?
+  reserved_for_id  Int?
+
+  book      Book        @relation(fields: [book_id], references: [id])
+  branch    Branch      @relation(fields: [branch_id], references: [id])
+
+  transactions IssueTransaction[]
+  logs         AuditLog[]
+}
+
+model IssueTransaction {
+  id         Int                 @id @default(autoincrement())
+  user_id    Int
+  copy_id    Int
+  branch_id  Int
+
+  issue_date DateTime            @default(now())
+  due_date   DateTime
+  return_date DateTime?
+
+  status     TransactionStatus   @default(active)
+
+  user       User      @relation(fields: [user_id], references: [id])
+  copy       BookCopy  @relation(fields: [copy_id], references: [id], onDelete: Cascade)
+  branch     Branch    @relation(fields: [branch_id], references: [id])
+
+  fine       Fine?
+}
+
+model Reservation {
+  id        Int                @id @default(autoincrement())
+  user_id   Int
+  book_id   Int
+
+  status    ReservationStatus  @default(active)
+  created_at DateTime         @default(now())
+
+  user      User   @relation(fields: [user_id], references: [id])
+  book      Book   @relation(fields: [book_id], references: [id], onDelete: Cascade)
+}
+
+model Fine {
+  id              Int        @id @default(autoincrement())
+  transaction_id  Int        @unique
+  user_id         Int
+  amount          Float
+  status          FineStatus @default(unpaid)
+
+  transaction IssueTransaction @relation(fields: [transaction_id], references: [id], onDelete: Cascade)
+  user        User             @relation(fields: [user_id], references: [id])
+}
+
+model AuditLog {
+  id         Int      @id @default(autoincrement())
+  action     String
+  user_id    Int
+  copy_id    Int?
+  created_at DateTime @default(now())
+
+  user       User      @relation(fields: [user_id], references: [id])
+  copy       BookCopy? @relation(fields: [copy_id], references: [id], onDelete: Cascade)
+}
+
+model Notification {
+  id         Int      @id @default(autoincrement())
+  user_id    Int
+  title      String
+  message    String
+  is_read    Boolean  @default(false)
+  created_at DateTime @default(now())
+
+  user       User     @relation(fields: [user_id], references: [id])
+}
